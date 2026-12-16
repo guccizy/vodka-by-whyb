@@ -2017,6 +2017,16 @@ fn streamline_frame(
     let focus_regained = focused && !WAS_FOCUSED.swap(true, Relaxed);
     if !focused {
         WAS_FOCUSED.store(false, Relaxed);
+        // Another window is in front (a second monitor's chat or terminal,
+        // while the pad still plays): DLSS-G's pacing is paused there and
+        // the frames it would have generated show as black flashes. The
+        // title's frames are presented as they are until ours is in front
+        // again, which re-arms it below. `LARP_FG_KEEP_UNFOCUSED=1` leaves
+        // it on as before.
+        static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*KEEP.get_or_init(|| matches!(std::env::var("LARP_FG_KEEP_UNFOCUSED").as_deref().map(str::trim), Ok("1"))) {
+            return off(&mut earlier, &STEPPED_ASIDE, "unfocused");
+        }
     }
     if focus_regained {
         *earlier = None;
@@ -2292,6 +2302,44 @@ fn streamline_frame(
         // rather than silently bypassing it.
         (u32::MAX, 1)
     };
+    // Generated frames that keep dropping out: on most presents of the last
+    // few seconds DLSS-G showed one frame, yet never ninety in a row (it
+    // shows two now and then, which empties the count below). It stays so
+    // until it is re-armed, as opening the menu does, and the frames it
+    // drops show as black flashes. Re-armed here, at most once in six
+    // seconds. `LARP_FG_AUTO_REARM=0` turns this off.
+    {
+        const WINDOW: u32 = 60;
+        static SEEN: AtomicU32 = AtomicU32::new(0);
+        static SINGLE: AtomicU32 = AtomicU32::new(0);
+        static REARMED: Mutex<Option<Instant>> = Mutex::new(None);
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let on = *ON.get_or_init(|| !matches!(std::env::var("LARP_FG_AUTO_REARM").as_deref().map(str::trim), Ok("0")));
+        if !on || focus_regained || !focused || status != 0 {
+            SEEN.store(0, Relaxed);
+            SINGLE.store(0, Relaxed);
+        } else {
+            let dropped = u32::from(presented < 2);
+            let seen = SEEN.fetch_add(1, Relaxed) + 1;
+            let single = SINGLE.fetch_add(dropped, Relaxed) + dropped;
+            if seen >= WINDOW {
+                SEEN.store(0, Relaxed);
+                SINGLE.store(0, Relaxed);
+                let due = held(&REARMED).is_none_or(|t| t.elapsed() >= Duration::from_secs(6));
+                if due && single * 5 >= WINDOW * 3 {
+                    *held(&REARMED) = Some(Instant::now());
+                    *earlier = None;
+                    let rearmed = rearm(active_count, POST_REARM_GRACE).is_some();
+                    tracing::warn!(
+                        single,
+                        window = WINDOW,
+                        rearmed,
+                        "DLSS frame generation: generated frames kept dropping out; re-armed"
+                    );
+                }
+            }
+        }
+    }
     static STUCK: AtomicU32 = AtomicU32::new(0);
     static TRIES: AtomicU32 = AtomicU32::new(0);
     static LAST_RETRY: Mutex<Option<Instant>> = Mutex::new(None);
