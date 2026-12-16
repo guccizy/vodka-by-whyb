@@ -64,6 +64,10 @@ pub fn run(
     drop(original);
     larp_hle::runtime::set_main_image(image.base());
     larp_hle::runtime::set_image_path(image.base(), exe);
+    // A launcher that passes no arguments still skips the opening films.
+    let skip_films = ["-skipToIIS".to_owned()];
+    let title_args = if title_args.is_empty() { &skip_films[..] } else { title_args };
+    tracing::info!(?title_args, "title arguments");
     larp_hle::modules::kernel::set_title_args(exe, title_args);
     println!(
         "mapped at      {:#x} (preferred {:#x})",

@@ -1,3 +1,5 @@
+> **Version modifiée par WhyB** (16 décembre 2026), basée sur [VODKA](https://github.com/skuza-oss/vodka) 0.7.6 : menu F10 refait, moins de flashs noirs avec les images générées, films d'intro sautés. Sans lien avec l'équipe d'origine.
+
 # VODKA
 
 **[💬 Join VODKA on Fluxer](https://fluxer.gg/KWtkSeP9)** · **[☕ Support on Ko-fi](https://ko-fi.com/skuza)**
