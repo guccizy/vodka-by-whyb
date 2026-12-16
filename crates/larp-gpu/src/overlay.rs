@@ -18,6 +18,7 @@
 
 pub mod advisor;
 mod font;
+pub mod menuview;
 pub mod perf;
 
 use std::sync::{Mutex, OnceLock};
@@ -148,6 +149,7 @@ fn take_away(place: Place) {
 /// Shows `panel` in the middle from the next present on, in place of the
 /// one shown there.
 pub fn show(panel: Panel) {
+    menuview::clear();
     put(Place::Middle, panel);
 }
 
@@ -780,6 +782,9 @@ pub(crate) unsafe fn encode_with_white(picture: &Picture, texel: Texel, to: *mut
             ((c + 0.055) / 1.055).powf(2.4)
         }
     };
+    // The colour before and its word: a picture is mostly runs of one colour,
+    // which then skip the table.
+    let mut last: Option<([u8; 3], u32)> = None;
     for y in 0..picture.height as usize {
         let row = &picture.pixels[y * picture.width as usize..(y + 1) * picture.width as usize];
         // SAFETY: inside the caller's rows.
@@ -798,11 +803,16 @@ pub(crate) unsafe fn encode_with_white(picture: &Picture, texel: Texel, to: *mut
                         .write_unaligned([b, g, r, 255]),
                     Texel::Rgb10a2 => {
                         let ten = |v: u8| u32::from(v) * 1023 / 255;
-                        let v = match pq {
-                            Some(white) => *pq_cache
-                                .entry([r, g, b])
-                                .or_insert_with(|| crate::hdr::pq_word([r, g, b], white)),
-                            None => ten(r) | ten(g) << 10 | ten(b) << 20 | 3 << 30,
+                        let v = match (pq, last) {
+                            (Some(_), Some((colour, word))) if colour == [r, g, b] => word,
+                            (Some(white), _) => {
+                                let word = *pq_cache
+                                    .entry([r, g, b])
+                                    .or_insert_with(|| crate::hdr::pq_word([r, g, b], white));
+                                last = Some(([r, g, b], word));
+                                word
+                            }
+                            (None, _) => ten(r) | ten(g) << 10 | ten(b) << 20 | 3 << 30,
                         };
                         out.add(4 * x).cast::<u32>().write_unaligned(v);
                     }
@@ -892,6 +902,156 @@ mod copy {
             let pq_white = if format == DXGI_FORMAT_R10G10B10A2_UNORM { hdr_white.map(f32::to_bits) } else { None };
             Self { width, height, format, panel_percent, pq_white }
         }
+    }
+
+    /// The redesigned menu as drawn last, apart from the text panels: its
+    /// views are numbered on their own (`super::menuview`).
+    struct DrawnMenu {
+        output: Output,
+        number: u64,
+        panel: Option<Prepared>,
+        /// The menu in its see-through mode, in place of `panel`.
+        glass: Option<Glass>,
+    }
+
+    static MENU: Mutex<Option<DrawnMenu>> = Mutex::new(None);
+
+    /// The see-through menu: a texture of its own, blended over the frame
+    /// (`crate::planes`), and the upload buffer it is filled from by the
+    /// first list that draws it.
+    struct Glass {
+        texture: ID3D12Resource,
+        upload: ID3D12Resource,
+        footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
+        filled: bool,
+    }
+
+    /// The menu as a texture: its colours times its cover, and the cover.
+    fn prepare_glass(host: &crate::host::Host, picture: &Picture, cover: &[u8]) -> Option<Glass> {
+        let (w, h) = (picture.width as usize, picture.height as usize);
+        let pitch = (4 * w as u64).next_multiple_of(u64::from(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
+        let (upload, data) = host.upload_buffer(crate::hostmem::Pool::Upload, pitch * h as u64)?;
+        for y in 0..h {
+            for x in 0..w {
+                let [r, g, b] = picture.pixels[y * w + x];
+                let a = u32::from(cover[y * w + x]);
+                let part = |v: u8| ((u32::from(v) * a + 127) / 255) as u8;
+                // SAFETY: inside the new mapped buffer's rows, `pitch` bytes each.
+                unsafe { data.add(y * pitch as usize + 4 * x).cast::<[u8; 4]>().write_unaligned([part(r), part(g), part(b), a as u8]) };
+            }
+        }
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Alignment: 0,
+            Width: w as u64,
+            Height: h as u32,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
+            Flags: D3D12_RESOURCE_FLAG_NONE,
+        };
+        let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+        let mut made: Option<ID3D12Resource> = None;
+        // SAFETY: plain creation of a texture, to be filled by a copy.
+        let result = unsafe {
+            host.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, None, &mut made)
+        };
+        if let Err(error) = result {
+            tracing::warn!(%error, "settings menu: no texture for its see-through mode; drawn opaque");
+            return None;
+        }
+        let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+            Offset: 0,
+            Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                Width: w as u32,
+                Height: h as u32,
+                Depth: 1,
+                RowPitch: pitch as u32,
+            },
+        };
+        Some(Glass { texture: made?, upload, footprint, filled: false })
+    }
+
+    /// Blends the see-through menu over the middle of `back` (in the
+    /// copy-destination state, and left in it).
+    fn record_glass(
+        host: &crate::host::Host,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        format: DXGI_FORMAT,
+        width: u32,
+        height: u32,
+        glass: &mut Glass,
+    ) -> Vec<ID3D12Resource> {
+        let f = glass.footprint.Footprint;
+        if f.Width > width || f.Height > height {
+            return Vec::new();
+        }
+        let at = [(width - f.Width) / 2, (height - f.Height) / 2];
+        // SAFETY: an open list; the texture in the state the list before
+        // left it in, the upload buffer kept by the caller until the list
+        // has run; `back` a copy destination, and one again after.
+        unsafe {
+            if !glass.filled {
+                let from = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: std::mem::transmute_copy(&glass.upload),
+                    Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: glass.footprint },
+                };
+                let to = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: std::mem::transmute_copy(&glass.texture),
+                    Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                };
+                list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+                list.ResourceBarrier(&[crate::host::transition(
+                    &glass.texture,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                )]);
+                glass.filled = true;
+            }
+            list.ResourceBarrier(&[crate::host::transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+            crate::planes::record_at(host, list, back, at, [f.Width, f.Height], format, &glass.texture, DXGI_FORMAT_R8G8B8A8_UNORM, true);
+            list.ResourceBarrier(&[crate::host::transition(back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST)]);
+        }
+        vec![glass.upload.clone(), glass.texture.clone()]
+    }
+
+    /// The redesigned menu, while it is the one shown in the middle: the
+    /// buffers its drawing uses (none if it could not be drawn). `None`
+    /// while a text panel is the one shown there.
+    fn record_menu(
+        host: &crate::host::Host,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        output: Output,
+        texel: Texel,
+    ) -> Option<Vec<ID3D12Resource>> {
+        let Output { width, height, format, .. } = output;
+        let mut drawn = MENU.lock().unwrap_or_else(|e| e.into_inner());
+        if drawn.as_ref().is_some_and(|d| d.output != output) {
+            *drawn = None;
+        }
+        let d = drawn.get_or_insert_with(|| DrawnMenu { output, number: 0, panel: None, glass: None });
+        let (number, view) = super::menuview::pending(d.number)?;
+        if let Some(view) = view {
+            let (picture, cover) = super::menuview::raster(&view, width, height);
+            d.glass = cover.and_then(|cover| prepare_glass(host, &picture, &cover));
+            d.panel = if d.glass.is_some() { None } else { prepare(host, &picture, output, texel, 0) };
+            d.number = number;
+        }
+        Some(match (d.glass.as_mut(), d.panel.as_ref()) {
+            (Some(glass), _) => record_glass(host, list, back, format, width, height, glass),
+            (None, Some(panel)) => record_prepared(list, back, width, height, Place::Middle, Room::default(), panel)
+                .map(|(buffer, _)| buffer)
+                .into_iter()
+                .collect(),
+            (None, None) => Vec::new(),
+        })
     }
 
     #[derive(Clone)]
@@ -1105,6 +1265,12 @@ mod copy {
                 continue;
             }
             let output = Output::new(place, width, height, format, hdr_white);
+            if place == Place::Middle
+                && let Some(kept) = record_menu(host, list, back, output, texel)
+            {
+                buffers.extend(kept);
+                continue;
+            }
             let Some((buffer, [x, y, w, h])) = record_one(host, list, back, output, texel, place, room) else {
                 continue;
             };

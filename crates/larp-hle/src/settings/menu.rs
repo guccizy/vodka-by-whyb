@@ -42,6 +42,14 @@ pub(crate) struct BackPads {
     pub ids: [u64; BACK_PADS],
 }
 
+/// The redesigned menu's own: French or English, and compact or large.
+pub const LANGUAGE: u32 = 0x1_0000;
+pub const COMPACT: u32 = 0x2_0000;
+/// The redesigned menu see-through or opaque.
+pub const GLASS: u32 = 0x4_0000;
+
+mod tabs;
+
 const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
 /// A direction held repeats after this, then this often.
 const REPEAT_AFTER: Duration = Duration::from_millis(350);
@@ -166,6 +174,8 @@ pub(super) struct Menu {
     /// The advisor's generation the `Limiter:` row was drawn at
     /// (`larp_gpu::overlay::advisor::generation`).
     limiter_seen: u64,
+    /// The redesigned menu's tab, cursors and mouse.
+    ui: tabs::Ui,
 }
 
 /// Split `[picture]` only in F10. New settings stay on Picture unless routed here.
@@ -276,10 +286,16 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     // a new binding. Neither a stuck key nor a simultaneous click can trap it.
     if pressed & TOGGLE != 0 {
         if s.menu.open {
+            if !tabs::classic() {
+                tabs::commit(s);
+            }
             close_with(s, TOGGLE);
         } else {
             s.menu.open = true;
             s.menu.swallow = None;
+            if !tabs::classic() {
+                tabs::opened(s);
+            }
             show(s);
         }
         return true;
@@ -385,6 +401,33 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         show(s);
     }
     true
+}
+
+/// The mouse while the redesigned menu is open: where it is across the
+/// window (each way from 0 to 1; `None` outside it) and whether its left
+/// button is held.
+pub fn pointer(at: Option<(f32, f32)>, down: bool) {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else { return };
+    if !s.menu.open || tabs::classic() || s.menu.rebind.is_some() {
+        return;
+    }
+    if tabs::pointer(s, at, down) && s.menu.open {
+        show(s);
+    }
+}
+
+/// The mouse wheel while the redesigned menu is open: the notches turned,
+/// up counted above zero. Each one turns the list a page.
+pub fn wheel(notches: i32) {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else { return };
+    if notches == 0 || !s.menu.open || tabs::classic() || s.menu.rebind.is_some() {
+        return;
+    }
+    if tabs::wheel(s, notches) && s.menu.open {
+        show(s);
+    }
 }
 
 fn close(s: &mut State) {
@@ -633,6 +676,10 @@ fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     if page == CONTROLS_PAGE {
         act_on_controls(s, act);
+        return;
+    }
+    if !tabs::classic() {
+        tabs::act(s, act);
         return;
     }
     let list = on_page(s, page);
@@ -994,6 +1041,10 @@ fn show(s: &mut State) {
     let mut previous = s.menu.slider.take();
     if page == CONTROLS_PAGE {
         show_controls(s);
+        return;
+    }
+    if !tabs::classic() {
+        tabs::show(s);
         return;
     }
     let list = on_page(s, page);

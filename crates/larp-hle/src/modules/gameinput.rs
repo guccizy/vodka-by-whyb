@@ -531,8 +531,8 @@ fn menu_chord(pads: &[Option<PadState>; PADS], hid: Option<PadState>) -> bool {
 /// Menu inputs held on the host's pads (joined) and keyboard.
 fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
     use crate::settings as menu;
-    // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
-    const KEYS: [(u8, u32); 11] = [
+    // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down, L, C, T.
+    const KEYS: [(u8, u32); 14] = [
         (0x79, menu::TOGGLE),
         (0x76, menu::FIRST_PERSON),
         (0x26, menu::UP),
@@ -544,8 +544,11 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
         (0x09, menu::NEXT_PAGE),
         (0x21, menu::PREV_PAGE),
         (0x22, menu::NEXT_PAGE),
+        (0x4C, menu::LANGUAGE),
+        (0x43, menu::COMPACT),
+        (0x54, menu::GLASS),
     ];
-    const BUTTONS: [(u32, u32); 7] = [
+    const BUTTONS: [(u32, u32); 9] = [
         (UP, menu::UP),
         (DOWN, menu::DOWN),
         (LEFT, menu::LEFT),
@@ -553,6 +556,8 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
         (A, menu::CONFIRM),
         (LEFT_SHOULDER, menu::PREV_PAGE),
         (RIGHT_SHOULDER, menu::NEXT_PAGE),
+        (X, menu::LANGUAGE),
+        (Y, menu::COMPACT),
     ];
     let mut held = KEYS
         .iter()
@@ -697,6 +702,13 @@ fn menu_input(
     let anything = !keys.is_empty() || pad.pressed();
     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
     let (taken, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);
+    if taken {
+        let (at, down) = mnk::menu_pointer();
+        crate::settings::pointer(at, down);
+        crate::settings::wheel(mnk::menu_wheel());
+    } else {
+        mnk::menu_wheel();
+    }
     filter_menu_input(&mut pad, &mut keys, back.held, closing);
     if chord && closing & crate::settings::TOGGLE != 0 {
         pad.buttons &= !(VIEW | MENU);

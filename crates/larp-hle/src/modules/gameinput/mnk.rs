@@ -281,6 +281,11 @@ fn wheel() -> MutexGuard<'static, Wheel> {
 /// A `WM_MOUSEWHEEL` delta from the window procedure: counted while mouse
 /// and keyboard is on, the window has the focus and F10 is closed.
 pub(crate) fn wheel_scroll(hwnd: HWND, delta: i32) {
+    if MENU_OPEN.load(Relaxed) {
+        // The settings menu takes the wheel for its pages while it is open.
+        MENU_WHEEL.fetch_add(delta, Relaxed);
+        return;
+    }
     if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
         wheel().scroll(delta);
         crate::native_actions::note_wheel(delta);
@@ -311,6 +316,46 @@ pub(crate) fn user_unlocked() -> bool {
 
 pub(crate) fn menu_open() -> bool {
     MENU_OPEN.load(Acquire)
+}
+
+/// What the wheel has turned while the settings menu was open.
+static MENU_WHEEL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// The wheel for the settings menu: the whole notches turned since the
+/// last call, up counted above zero. A part of a notch is kept for later.
+pub(crate) fn menu_wheel() -> i32 {
+    let turned = MENU_WHEEL.swap(0, Relaxed);
+    MENU_WHEEL.fetch_add(turned % WHEEL_DELTA, Relaxed);
+    turned / WHEEL_DELTA
+}
+
+/// The mouse for the settings menu: where the cursor is across our
+/// foreground window's client area (each way from 0 to 1; `None` outside
+/// it or while another window is in front), and whether the left button is
+/// held.
+pub(crate) fn menu_pointer() -> (Option<(f32, f32)>, bool) {
+    // SAFETY: plain reads of the cursor and of our own window's client area.
+    unsafe {
+        let hwnd = wm::GetForegroundWindow();
+        let mut pid = 0;
+        wm::GetWindowThreadProcessId(hwnd, &mut pid);
+        let mut point = POINT::default();
+        let mut rect = RECT::default();
+        if pid != std::process::id()
+            || wm::GetCursorPos(&mut point) == 0
+            || windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut point) == 0
+            || wm::GetClientRect(hwnd, &mut rect) == 0
+            || rect.right <= 0
+            || rect.bottom <= 0
+        {
+            return (None, false);
+        }
+        let down = GetAsyncKeyState(0x01) < 0;
+        if point.x < 0 || point.y < 0 || point.x >= rect.right || point.y >= rect.bottom {
+            return (None, down);
+        }
+        (Some((point.x as f32 / rect.right as f32, point.y as f32 / rect.bottom as f32)), down)
+    }
 }
 
 /// The native look's settings (`crate::mouselook`): `NativeAim` (1, or 0
@@ -2954,6 +2999,12 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
             LATCHED.lose_focus();
             crate::mouselook::clear_motion();
             crate::native_actions::clear_wheel();
+        }
+        wm::WM_SETCURSOR if (lparam & 0xFFFF) as u32 == wm::HTCLIENT && MENU_OPEN.load(Relaxed) => {
+            // The settings menu takes the mouse: the arrow shows over it.
+            // SAFETY: plain Win32 calls on the window's thread; a system cursor.
+            unsafe { wm::SetCursor(wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW)) };
+            return Some(1);
         }
         wm::WM_SETCURSOR if (lparam & 0xFFFF) as u32 == wm::HTCLIENT && hides_cursor() => {
             // SAFETY: a plain Win32 call on the window's thread.
