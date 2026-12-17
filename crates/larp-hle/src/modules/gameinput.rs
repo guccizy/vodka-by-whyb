@@ -49,6 +49,7 @@ pub(crate) fn f10_open() -> bool {
 }
 mod script;
 mod sdl;
+mod start;
 mod stats;
 
 /// The documented errors.
@@ -379,24 +380,33 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
     }
 }
 
-/// The performance panel's key, F9 (`larp_gpu::overlay::perf`): each
-/// press shows or hides the panel. The title is not given the key.
+/// Ctrl, held with every key of VODKA's but F7 and F10: the mods and their
+/// servers have the function keys alone (SixM: F8 and F9).
+fn ctrl(keys: &[KeyState]) -> bool {
+    keys.iter().any(|k| matches!(k.virtual_key, 0x11 | 0xA2 | 0xA3))
+}
+
+/// The performance panel's key, F7 (`larp_gpu::overlay::perf`): each
+/// press shows or hides the panel. The title is not given the key. With
+/// Ctrl it is the first-person view's, left to the settings menu.
 fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
-    const F9: u8 = 0x78;
+    const F7: u8 = 0x76;
+    if ctrl(&keys) {
+        return keys;
+    }
     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let held = keys.iter().any(|k| k.virtual_key == F9);
+    let held = keys.iter().any(|k| k.virtual_key == F7);
     if HELD.swap(held, Ordering::Relaxed) != held && held {
         larp_gpu::overlay::perf::toggle();
     }
-    keys.retain(|k| k.virtual_key != F9);
+    keys.retain(|k| k.virtual_key != F7);
     keys
 }
 
 /// The performance advisor's key (`larp_gpu::overlay::advisor::hotkey`):
 /// a press dismisses the alert shown for the rest of the session, or with
-/// `perf_alerts = always` hides and shows the limiter bar. F11, because F8
-/// cycles the vehicle auto-center (`mnk`, and the pass recorder in
-/// diagnostics builds) and F5, F6, F7, F9 and F10 are taken too. The title
+/// `perf_alerts = always` hides and shows the limiter bar. Ctrl+F11,
+/// as F11 alone is SixM's voice map. The title
 /// keeps the key when the press did nothing (no alert shown). Only keys the
 /// settings menu left reach it ([`hotkeys_and_menu`]).
 const ALERT_KEY: u8 = 0x7A;
@@ -417,7 +427,7 @@ fn hotkeys_and_menu(
 fn alert_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let held = keys.iter().any(|k| k.virtual_key == ALERT_KEY);
+    let held = ctrl(&keys) && keys.iter().any(|k| k.virtual_key == ALERT_KEY);
     if HELD.swap(held, Ordering::Relaxed) != held && held {
         TAKEN.store(larp_gpu::overlay::advisor::hotkey(), Ordering::Relaxed);
     }
@@ -429,7 +439,7 @@ fn alert_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
 
 #[test]
 fn the_alert_key_is_the_one_the_alerts_name_and_no_other_hotkey() {
-    assert_eq!(mnk::vk_name(ALERT_KEY), larp_gpu::overlay::advisor::DISMISS_KEY);
+    assert_eq!(format!("Ctrl+{}", mnk::vk_name(ALERT_KEY)), larp_gpu::overlay::advisor::DISMISS_KEY);
     // F5 to F10 are VODKA's own (on-foot, cursor, first person, vehicle
     // auto-center, performance panel, settings menu).
     assert!(!(0x74..=0x79).contains(&ALERT_KEY));
@@ -486,11 +496,12 @@ fn alert_key_waits_for_the_settings_menu() {
         assert!(press(&[vk]).is_empty());
     }
     assert_eq!(press(&[ALERT_KEY]), Vec::<u8>::new());
-    assert_eq!(mnk::format_binding(mnk::CONTROLS[0].key), advisor::DISMISS_KEY);
+    assert_eq!(mnk::format_binding(mnk::CONTROLS[0].key), "F11");
     assert_eq!(advisor::status(), "");
     // F10 closed: the advisor takes it.
     assert_eq!(press(&[0x79]), Vec::<u8>::new());
-    assert_eq!(press(&[ALERT_KEY, b'W']), [b'W']);
+    assert_eq!(press(&[ALERT_KEY, b'W']), [ALERT_KEY, b'W'], "F11 alone is the title's");
+    assert_eq!(press(&[0x11, ALERT_KEY, b'W']), [0x11, b'W']);
     assert!(advisor::status().contains("hidden"), "{}", advisor::status());
     std::fs::remove_file(path).unwrap();
 }
@@ -2033,7 +2044,7 @@ fn host() -> Box<dyn Source> {
     }
 }
 
-static HUB: LazyLock<&'static Hub> = LazyLock::new(|| Hub::start(script::wrap(host())));
+static HUB: LazyLock<&'static Hub> = LazyLock::new(|| Hub::start(start::wrap(script::wrap(host()))));
 
 type This = *const Object;
 type Out = *mut *const c_void;

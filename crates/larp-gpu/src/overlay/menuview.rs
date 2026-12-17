@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{Picture, Place};
 
+pub(super) mod card;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tab {
     pub text: String,

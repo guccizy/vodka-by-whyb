@@ -1,4 +1,4 @@
-> **Version modifiée par WhyB** (16 décembre 2026), basée sur [VODKA](https://github.com/skuza-oss/vodka) 0.7.6 : menu F10 refait, moins de flashs noirs avec les images générées, films d'intro sautés. Sans lien avec l'équipe d'origine.
+> **Version modifiée par WhyB** (17 décembre 2026), basée sur [VODKA](https://github.com/skuza-oss/vodka) 0.7.6 : menu F10 refait, moins de flashs noirs avec les images générées, films d'intro sautés, messages lisibles en français, compteur FPS sur F7. Sans lien avec l'équipe d'origine.
 
 # VODKA
 
@@ -106,7 +106,7 @@ For Series S DLAA, select an output resolution up to 2560×1440, then choose DLS
 
 With DLSS, FSR or XeSS, Auto selects Quality on Series S and Performance on Series X. Scaled render sizes round to whole 16-pixel tiles to keep reflection buffers aligned: at 1920×1080, Quality renders at 1280×720 and Performance renders at 960×544 on either profile (1920×1088 for Series X Performance at 3840×2160). DLAA uses the exact output resolution. The launcher shows the expected input size beside each mode. Press F9 to see the game’s actual render and output sizes. The separate DLSS model preset changes how DLSS processes the image.
 
-Choose **Performance overlay size** in **Graphics** or **F10 → HDR & FX** to resize the F9 panel from 75% to 200%. The panel shrinks to fit smaller windows. The default is 100%. An explicit `LARP_PANEL_SCALE` value such as `125%` overrides the saved size.
+Choose **Performance overlay size** in **Graphics** or **F10 → HDR & FX** to resize the F7 panel from 75% to 200%. The panel shrinks to fit smaller windows. The default is 100%. An explicit `LARP_PANEL_SCALE` value such as `125%` overrides the saved size.
 
 **XeSS frame generation** — Install **Intel XeSS** under **Runtimes**, set **Frame generation** to **2x**, then select **XeSS** as the **Frame generator** on NVIDIA or AMD. Restart the game. You can keep DLSS as your upscaler. This selects Intel’s swap chain and skips MFG Unlocker. It does not load a separate XeSS engine from an external SM86 pack.
 
@@ -149,7 +149,7 @@ Use the top row of number keys. Release the number to keep that pressure, then r
 
 **Aircraft** — With keyboard driving enabled, pilots use **W/S** for throttle, **Shift/Ctrl** for pitch, **Q/E** for yaw and **G** for landing gear. Throttle follows the forward and back bindings. Choose two non-conflicting pitch keys under **Vehicles & Aircraft** to keep those keys on throttle. If either direction has no usable key, forward and back control pitch instead.
 
-- **Live hotkeys:** `F5` Force On-Foot toggle · `F6` cursor lock/unlock · `F7` First-Person View · `F8` cycle vehicle camera auto-center (`auto` 1.5 s / `off` / `on`) · `[` / `]` live AimSensitivity · `F9` performance HUD · `F10` settings & live Controls · `Alt+Enter` borderless fullscreen toggle.
+- **Live hotkeys:** `Ctrl+F5` Force On-Foot toggle · `Ctrl+F6` cursor lock/unlock · `Ctrl+F7` First-Person View · `Ctrl+F8` cycle vehicle camera auto-center (`auto` 1.5 s / `off` / `on`) · `[` / `]` live AimSensitivity · `F7` performance HUD · `Ctrl+F11` hide the alert · `F10` settings & live Controls · `Alt+Enter` borderless fullscreen toggle.
 
 ### Post-Processing & Screen Effects
 

@@ -43,9 +43,9 @@ pub(crate) fn closing_key(vk: u8, closing: u32) -> bool {
     }
 }
 
-/// `F5` toggles Force On-Foot Mode live (disables vehicle/aircraft overrides).
+/// `Ctrl+F5` toggles Force On-Foot Mode live (disables vehicle/aircraft overrides).
 static FORCE_ON_FOOT_MODE: AtomicBool = AtomicBool::new(false);
-/// `F6` toggles manual cursor unlock so the player can free the mouse anytime.
+/// `Ctrl+F6` toggles manual cursor unlock so the player can free the mouse anytime.
 static USER_UNLOCKED: AtomicBool = AtomicBool::new(false);
 /// True while `F10 -> Controls` is listening for the next key or Mouse1..Mouse5 click.
 static REBIND_CAPTURING: AtomicBool = AtomicBool::new(false);
@@ -2961,13 +2961,16 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
     match message {
         wm::WM_KEYDOWN => {
             let is_repeat = (lparam & (1 << 30)) != 0;
+            // Alone these keys are the mods' and their servers'.
+            // SAFETY: a plain query.
+            let ctrl = unsafe { GetAsyncKeyState(0x11) } < 0;
             if !is_repeat && !MENU_OPEN.load(Relaxed) {
                 match wparam {
-                    0x74 /* VK_F5 */ => {
+                    0x74 /* VK_F5 */ if ctrl => {
                         let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
-                        tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (F5)");
+                        tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (Ctrl+F5)");
                     }
-                    0x75 /* VK_F6 */ => {
+                    0x75 /* VK_F6 */ if ctrl => {
                         let unlocked = !USER_UNLOCKED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
                         if unlocked {
                             crate::mouselook::set_captured(hwnd, false);
@@ -2975,9 +2978,9 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
                             // SAFETY: plain Win32 call on the window's thread; a system cursor.
                             unsafe { wm::SetCursor(wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW)) };
                         }
-                        tracing::info!(unlocked, "mouse and keyboard: cursor lock toggled (F6)");
+                        tracing::info!(unlocked, "mouse and keyboard: cursor lock toggled (Ctrl+F6)");
                     }
-                    0x77 /* VK_F8 */ if crate::vehicle::auto_center_hook_active() => {
+                    0x77 /* VK_F8 */ if ctrl && crate::vehicle::auto_center_hook_active() => {
                         let next = crate::vehicle::cycle_auto_center();
                         let _ = set_vehicle_auto_center_mode(next);
                     }

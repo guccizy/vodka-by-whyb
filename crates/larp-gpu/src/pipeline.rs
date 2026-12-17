@@ -1303,6 +1303,7 @@ mod blobs;
 mod created;
 pub(crate) mod host;
 pub(crate) mod samplers;
+pub mod launch;
 mod make;
 mod manifest;
 

@@ -104,8 +104,7 @@ enum Place {
     Middle = 0,
     Corner = 1,
     Top = 2,
-    /// In the middle of the top too, below the panel at [`Place::Top`]
-    /// while that one shows (the startup progress bar is never covered).
+    /// At the bottom right, away from the mods' notifications.
     Alert = 3,
 }
 
@@ -183,6 +182,17 @@ pub fn panel_scale() -> u32 {
     PANEL_PERCENT.load(Ordering::Relaxed)
 }
 
+/// The language of the settings menu, for the cards' words.
+static FRENCH: AtomicBool = AtomicBool::new(!cfg!(test));
+
+pub fn set_french(on: bool) {
+    FRENCH.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn french() -> bool {
+    FRENCH.load(Ordering::Relaxed)
+}
+
 /// Shows `panel` in the middle of the top from the next present on, in
 /// place of the one shown there.
 pub(crate) fn show_at_top(panel: Panel) {
@@ -194,7 +204,7 @@ pub(crate) fn hide_top() {
     take_away(Place::Top);
 }
 
-/// Shows the advisor's `panel` under the top's from the next present on.
+/// Shows the advisor's `panel` at the bottom right from the next present on.
 pub(crate) fn show_alert(panel: Panel) {
     put(Place::Alert, panel);
 }
@@ -1124,17 +1134,11 @@ mod copy {
         None
     }
 
-    /// Where the advisor's panel goes, in the order tried.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Spot {
-        /// In the middle under the top's panel, moved right of the F9 panel
-        /// it would cover.
-        Beside,
-        /// Below the F9 panel.
-        Under,
+    /// Where the top's panel begins: right of the F9 panel, if it fits there.
+    fn top_x(width: u32, room: Room, w: u32, inset: u32) -> u32 {
+        let beside = if room.corner_bottom > 0 { room.corner_right + inset } else { inset };
+        beside.min(width - w)
     }
-
-    const SPOTS: [Spot; 2] = [Spot::Beside, Spot::Under];
 
     /// If even the smallest three-line alert cannot fit beside F9, borrow
     /// just enough of F9's top inset to fit it underneath. Keep F9's text
@@ -1154,49 +1158,32 @@ mod copy {
     }
 
     /// The advisor's look: the top's own size (100% of the desktop's text
-    /// scale), else smaller down to the glyph floor, at the first of
-    /// [`SPOTS`] it fits at some size. `None` if it fits nowhere.
+    /// scale), else smaller down to the glyph floor. `None` if it fits at none.
     fn fit_alert(panel: &Panel, output: Output, room: Room, dpi: u32, client_height: u32) -> Option<Look> {
         let start = Look::corner(scale_for(dpi, client_height, output.height, 100));
         let (w, h) = size(panel, &start);
-        for spot in SPOTS {
-            let mut look = start;
-            loop {
-                let (pw, ph, pad) = (look.px(w), look.px(h), look.px(CORNER_INSET));
-                if place_alert(output.width, output.height, room, spot, pw, ph, pad).is_some() {
-                    return Some(look);
-                }
-                if look.scale <= 0.5 {
-                    break;
-                }
-                look.scale = (look.scale - 1.0 / 16.0).max(0.5);
+        let mut look = start;
+        loop {
+            let (pw, ph, pad) = (look.px(w), look.px(h), look.px(CORNER_INSET));
+            if alert_at(output.width, output.height, room, pw, ph, pad).is_some() {
+                return Some(look);
             }
+            if look.scale <= 0.5 {
+                return None;
+            }
+            look.scale = (look.scale - 1.0 / 16.0).max(0.5);
         }
-        None
     }
 
     /// Where the advisor's panel of `w` x `h` pixels goes in a `width` x
-    /// `height` output at `spot`, `pad` from its edges; `None` if it does
-    /// not fit there.
-    fn place_alert(width: u32, height: u32, room: Room, spot: Spot, w: u32, h: u32, pad: u32) -> Option<(u32, u32)> {
-        let mut y = if room.top_bottom > 0 { room.top_bottom + pad / 2 } else { pad };
-        let mut left = pad;
-        let right = width.checked_sub(pad)?;
-        if room.corner_bottom > y {
-            match spot {
-                Spot::Beside => left = room.corner_right + pad,
-                Spot::Under => y = room.corner_bottom + pad / 2,
-            }
-        }
-        if left + w > right || y + h + pad / 2 > height {
-            return None;
-        }
-        Some((((width - w) / 2).clamp(left, right - w), y))
-    }
-
-    /// The first of [`SPOTS`] where the advisor's panel fits, and its place.
-    fn alert_at(width: u32, height: u32, room: Room, w: u32, h: u32, pad: u32) -> Option<(Spot, u32, u32)> {
-        SPOTS.into_iter().find_map(|spot| place_alert(width, height, room, spot, w, h, pad).map(|(x, y)| (spot, x, y)))
+    /// `height` output: the bottom right corner, `pad` from its edges.
+    /// `None` if it would cover the F9 panel or the top's there.
+    fn alert_at(width: u32, height: u32, room: Room, w: u32, h: u32, pad: u32) -> Option<(u32, u32)> {
+        let x = width.checked_sub(w + pad).filter(|&x| x >= pad)?;
+        let y = height.checked_sub(h + pad / 2)?;
+        let y = y - (pad - pad / 2).min(y);
+        let covers = x < room.corner_right + pad && y < room.corner_bottom;
+        (!covers && y >= room.top_bottom).then_some((x, y))
     }
 
     fn prepare(
@@ -1228,7 +1215,7 @@ mod copy {
         let host = crate::host::host()?;
         let format = output.format;
         let look = corner_look(panel, output)?;
-        let picture = raster(panel, look);
+        let picture = super::menuview::card::raster(panel, look.scale);
         prepare(host, &picture, output, texel(format)?, look.px(CORNER_INSET))
     }
 
@@ -1306,7 +1293,13 @@ mod copy {
             // or its room changes. A failed upload is tried again at the
             // next present.
             let look = d.look?;
-            let picture = raster(&d.source, look);
+            let picture = if place == Place::Corner {
+                super::menuview::card::raster(&d.source, look.scale)
+            } else if place == Place::Middle {
+                raster(&d.source, look)
+            } else {
+                super::menuview::card::notice(&d.source, look.scale)
+            };
             let inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
             d.panel = Some(prepare(host, &picture, output, texel, inset)?);
         }
@@ -1336,9 +1329,17 @@ mod copy {
                 let s = scale(&d.source, output.width, output.height);
                 (s > 0).then(|| Look::menu(s))
             }
-            Place::Corner | Place::Top => corner_look(&d.source, output),
+            Place::Corner => corner_look(&d.source, output),
+            // As large as the picture asks for: at 96 DPI on a 1440p or 4K
+            // screen the desktop's own scale is too small to be read.
+            Place::Top => {
+                let (dpi, client_height) = crate::host::shown_dpi().unwrap_or((96, output.height));
+                fit_corner(&d.source, output, dpi.max(client_height * 96 / 1080), client_height)
+                    .or_else(|| corner_look(&d.source, output))
+            }
             Place::Alert => {
                 let (dpi, client_height) = crate::host::shown_dpi().unwrap_or((96, output.height));
+                let dpi = dpi.max(client_height * 96 / 1080);
                 fit_alert(&d.source, output, room, dpi, client_height)
             }
         };
@@ -1372,8 +1373,9 @@ mod copy {
         let (x, y) = match place {
             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
             Place::Corner => (inset, corner_y(width, height, f.Width, f.Height, inset, room.reserve_alert)),
-            Place::Top => ((width - f.Width) / 2, inset),
-            Place::Alert => alert_at(width, height, room, f.Width, f.Height, inset).map(|(_, x, y)| (x, y))?,
+            // At the left, as the middle is the mods' notifications'.
+            Place::Top => (top_x(width, room, f.Width, inset), inset),
+            Place::Alert => alert_at(width, height, room, f.Width, f.Height, inset)?,
         };
         let from = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: a borrowed pointer the location never releases.
@@ -1508,7 +1510,6 @@ mod copy {
         /// place, and the rectangles of F9 and of the top.
         struct Laid {
             look: Look,
-            spot: Spot,
             rect: [u32; 4],
             f9: Option<[u32; 4]>,
             top: Option<[u32; 4]>,
@@ -1536,7 +1537,8 @@ mod copy {
                 let output = Output { width, height, format, panel_percent: None, pq_white: None };
                 let look = fit_corner(panel, output, dpi, height).expect("the top fits");
                 let (w, h) = size(panel, &look);
-                let rect = [(width - look.px(w)) / 2, look.px(CORNER_INSET), look.px(w), look.px(h)];
+                let inset = look.px(CORNER_INSET);
+                let rect = [top_x(width, room, look.px(w), inset), inset, look.px(w), look.px(h)];
                 room.top_bottom = rect[1] + rect[3];
                 rect
             });
@@ -1545,8 +1547,8 @@ mod copy {
                 .unwrap_or_else(|| panic!("the alert fits {width}x{height} {dpi} DPI {room:?}"));
             let (w, h) = size(alert, &look);
             let (w, h, pad) = (look.px(w), look.px(h), look.px(CORNER_INSET));
-            let (spot, x, y) = alert_at(width, height, room, w, h, pad).expect("the fitted look has a place");
-            Laid { look, spot, rect: [x, y, w, h], f9, top }
+            let (x, y) = alert_at(width, height, room, w, h, pad).expect("the fitted look has a place");
+            Laid { look, rect: [x, y, w, h], f9, top }
         }
 
         #[test]
@@ -1568,8 +1570,8 @@ mod copy {
                             for top in [None, Some(&progress)] {
                                 let at = (width, height, dpi);
                                 let laid = lay_out_alert(&alert, at, f9.map(|p| (p, percent)), top);
-                                let Laid { look, spot, rect, .. } = laid;
-                                let case = format!("{width}x{height} {dpi} DPI F9 {percent}% {spot:?} {look:?} {rect:?}");
+                                let Laid { look, rect, .. } = laid;
+                                let case = format!("{width}x{height} {dpi} DPI F9 {percent}% {look:?} {rect:?}");
                                 assert!(look.scale >= 0.5, "{case}");
                                 assert!(rect[0] + rect[2] <= width && rect[1] + rect[3] <= height, "{case}");
                                 // The startup progress bar is never covered.
@@ -1580,19 +1582,16 @@ mod copy {
                     }
                 }
             }
-            // 1080p at 96 DPI alone: the top's own size, in the middle.
-            let laid = lay_out_alert(&alert, (1920, 1080, 96), None, None);
-            assert_eq!((laid.look.scale, laid.spot), (0.75, Spot::Beside));
-            assert_eq!(laid.rect[0], (1920 - laid.rect[2]) / 2);
-            // At 720p the middle would cover F9: the same size, moved right.
-            let laid = lay_out_alert(&alert, (1280, 720, 96), Some((&full, 100)), None);
-            let f9 = laid.f9.unwrap();
-            assert_eq!((laid.look.scale, laid.spot), (0.75, Spot::Beside));
-            assert!(laid.rect[0] > (1280 - laid.rect[2]) / 2 && laid.rect[0] >= f9[0] + f9[2]);
+            // At the bottom right at the top's own size, with F9 there or not.
+            for f9 in [None, Some((&full, 100))] {
+                let laid = lay_out_alert(&alert, (1920, 1080, 96), f9, None);
+                let pad = laid.look.px(CORNER_INSET);
+                assert_eq!(laid.look.scale, 0.75);
+                assert_eq!((laid.rect[0] + laid.rect[2], laid.rect[1] + laid.rect[3]), (1920 - pad, 1080 - pad));
+            }
             // At 200% desktop DPI and a 200% F9 it gets smaller beside it.
             let laid = lay_out_alert(&alert, (1920, 1080, 192), Some((&full, 200)), None);
             assert!(laid.look.scale < scale_for(192, 1080, 1080, 100), "{:?}", laid.look);
-            assert_eq!(laid.spot, Spot::Beside);
         }
 
         #[test]
@@ -1623,18 +1622,16 @@ mod copy {
         }
 
         #[test]
-        fn the_advisor_panel_goes_under_f9_only_when_it_fits_nowhere_beside() {
+        fn the_advisor_panel_never_paints_over_f9() {
             let alert = Panel { columns: 84, rows: vec![Row { band: Band::Plain, spans: Vec::new() }; 3] };
             let room = Room { corner_right: 900, corner_bottom: 300, ..Room::default() };
             let output = Output { width: 1280, height: 720, format: DXGI_FORMAT_R8G8B8A8_UNORM, panel_percent: None, pq_white: None };
             let look = fit_alert(&alert, output, room, 96, 720).unwrap();
-            // Under F9 it keeps the top's own size.
+            // Below F9 it keeps the top's own size.
             assert_eq!(look.scale, 0.75);
             let (w, h) = size(&alert, &look);
             let (w, h, pad) = (look.px(w), look.px(h), look.px(CORNER_INSET));
-            assert_eq!(place_alert(1280, 720, room, Spot::Beside, w, h, pad), None);
-            let (spot, _, y) = alert_at(1280, 720, room, w, h, pad).unwrap();
-            assert_eq!(spot, Spot::Under);
+            let (_, y) = alert_at(1280, 720, room, w, h, pad).unwrap();
             assert!(y >= room.corner_bottom);
             // When neither direction fits, never paint over another panel.
             let room = Room { corner_bottom: 700, ..room };

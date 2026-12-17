@@ -98,6 +98,18 @@ static PAPER_WHITE_ASKED: AtomicU32 = AtomicU32::new(0);
 pub fn ask_paper_white(nits: Option<f32>) {
     let bits = nits.and_then(held_paper_white).map_or(0, f32::to_bits);
     PAPER_WHITE_ASKED.store(bits, Ordering::Relaxed);
+    if hdr_active() {
+        say_white();
+    }
+}
+
+/// Tells a mod drawing over the picture what it holds: `LARP_HDR_WHITE` in
+/// this process's environment is the paper white in nits of an HDR10 picture,
+/// and 0 of an ordinary one.
+fn say_white() {
+    let white = if hdr_active() { paper_white() } else { 0.0 };
+    // SAFETY: Windows keeps its own lock on the environment.
+    unsafe { std::env::set_var("LARP_HDR_WHITE", white.to_string()) };
 }
 
 /// A paper white given as text: a finite number of nits, held to 80..=500.
@@ -244,6 +256,7 @@ pub(crate) fn apply_swap_chain(swap_chain: &IDXGISwapChain3, format: DXGI_FORMAT
     };
     let ok = unsafe { swap_chain.SetColorSpace1(cs) }.is_ok();
     HDR_ACTIVE.store(want_hdr && ok, Ordering::Relaxed);
+    say_white();
     if want_hdr {
         if ok {
             if let (Some(info), Ok(sc4)) = (display_info(), swap_chain.cast::<IDXGISwapChain4>()) {

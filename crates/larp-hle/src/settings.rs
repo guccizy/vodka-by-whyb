@@ -522,6 +522,7 @@ pub fn load(path: PathBuf) {
             note_frame_cap(o.written());
         }
     }
+    menu::load_language(&path);
     install(path, file, opts);
 }
 

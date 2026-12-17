@@ -71,11 +71,21 @@ fn ui_file(s: &State) -> std::path::PathBuf {
 
 /// The language and the size as last left, read once.
 fn load(s: &State) {
+    load_from(&ui_file(s));
+}
+
+/// As [`load`], of the menu kept beside the settings' file: the cards over
+/// the game have its language from the start.
+pub(in crate::settings) fn load_beside(settings: &std::path::Path) {
+    load_from(&settings.with_file_name("menu-ui.txt"));
+}
+
+fn load_from(file: &std::path::Path) {
     static LOADED: AtomicBool = AtomicBool::new(false);
     if LOADED.swap(true, Relaxed) {
         return;
     }
-    if let Ok(text) = std::fs::read_to_string(ui_file(s)) {
+    if let Ok(text) = std::fs::read_to_string(file) {
         for line in text.lines() {
             match line.trim() {
                 "lang=en" => FRENCH.store(false, Relaxed),
@@ -86,6 +96,7 @@ fn load(s: &State) {
             }
         }
     }
+    larp_gpu::overlay::set_french(FRENCH.load(Relaxed));
 }
 
 fn save_ui(s: &State) {
@@ -269,7 +280,7 @@ pub(super) fn act(s: &mut State, act: u32) {
     let at = s.menu.ui.cursor[tab].min(n.saturating_sub(1));
     s.menu.note = None;
     if act & LANGUAGE != 0 {
-        FRENCH.fetch_xor(true, Relaxed);
+        larp_gpu::overlay::set_french(!FRENCH.fetch_xor(true, Relaxed));
         save_ui(s);
     } else if act & COMPACT != 0 {
         SMALL.fetch_xor(true, Relaxed);
@@ -361,7 +372,7 @@ pub(super) fn pointer(s: &mut State, at: Option<(f32, f32)>, down: bool) -> bool
                 s.menu.ui.dragging = choose(s, tab, row, choice);
             }
             Some(Hit::Language) => {
-                FRENCH.fetch_xor(true, Relaxed);
+                larp_gpu::overlay::set_french(!FRENCH.fetch_xor(true, Relaxed));
                 save_ui(s);
             }
             Some(Hit::Size) => {
@@ -471,8 +482,8 @@ fn french(key: &str) -> Option<(&'static str, &'static str)> {
         "hdr_peak_brightness" => ("Luminosité maximale HDR", "Hautes lumières les plus vives en HDR, en nits. À régler sur la luminosité maximale de ton écran. Valeur du jeu : 1000."),
         "hdr_black_level" => ("Niveau de noir HDR", "Profondeur des ombres en HDR. Plus bas = noirs plus profonds. Valeur du jeu : 50."),
         "hdr_brightness" => ("Luminosité HDR", "Luminosité générale de l'image en HDR. Les hautes lumières restent sous la luminosité maximale. Valeur du jeu : 50."),
-        "hdr_paper_white" => ("Luminosité de l'interface HDR", "Luminosité de l'interface du jeu, de ses menus et des overlays F9 et F10 en HDR, en nits. Défaut : 150."),
-        "perf_alerts" => ("Alertes de performances", "Auto : prévient seulement quand la mémoire ou la compilation des shaders fait chuter les fps (F11 la masque). Toujours : affiche en haut ce qui limite les fps."),
+        "hdr_paper_white" => ("Luminosité de l'interface HDR", "Luminosité de l'interface du jeu, de ses menus et des overlays F7 et F10 en HDR, en nits. Défaut : 150."),
+        "perf_alerts" => ("Alertes de performances", "Auto : prévient seulement quand la mémoire ou la compilation des shaders fait chuter les fps (Ctrl+F11 la masque). Toujours : affiche en haut ce qui limite les fps."),
         "neural_rendering" => ("Neural Rendering (DLSS 5)", "Désactivé par défaut. Nécessite un upscaler et les runtimes téléchargés dans le launcher."),
         "neural_rendering_scale" => ("Résolution du Neural Rendering", "Résolution du modèle. Plus bas = moins de travail pour la carte graphique et moins de détails fins. La résolution d'affichage ne change pas."),
         "frame_warp" => ("Reflex 2 Frame Warp", "Expérimental. Décale l'image 3D selon ta visée. Carte RTX, nvngx_latewarp.dll et un upscaler requis. Seul ou avec la génération DLSS, pas avec FSR ou XeSS."),
@@ -482,8 +493,8 @@ fn french(key: &str) -> Option<(&'static str, &'static str)> {
         "sync_interval" => ("Intervalle de synchro", "Rafraîchissements d'écran par image. N'agit sur les fps que si la limite d'images est à 0."),
         "gamma" => ("Gamma", "Gamma de l'image. La valeur du jeu est 15."),
         "first_person_fov" => ("Champ de vision (1re personne)", "Champ de vision horizontal de base en 16:9, de 70° à 120°. Le zoom fonctionne toujours. Défaut : la vue d'origine du jeu."),
-        "panel_scale" => ("Taille de l'overlay F9", "Agrandit ou réduit l'overlay de performances F9 et son texte. Les grandes tailles sont réduites pour tenir à l'écran."),
-        "first_person" => ("Vue à la première personne", "Active la caméra à la première personne (F7 en jeu)."),
+        "panel_scale" => ("Taille de l'overlay F7", "Agrandit ou réduit l'overlay de performances F7 et son texte. Les grandes tailles sont réduites pour tenir à l'écran."),
+        "first_person" => ("Vue à la première personne", "Active la caméra à la première personne (Ctrl+F7 en jeu)."),
         "upscaler" => ("Upscaler", "Ce qui agrandit l'image : NVIDIA DLSS, AMD FSR ou Intel XeSS, à la place de l'upscaler du jeu, qui rend aux deux tiers de la sortie."),
         "upscaler_mode" => ("Mode de l'upscaler", "Taille de rendu avant agrandissement : d'ultra performance (un tiers de la sortie) à natif. Plus bas = plus rapide et plus flou. Défaut : qualité en Series S, performance en Series X."),
         "upscaler_sharpening" => ("Netteté de l'upscaler", "Force du filtre de netteté appliqué après l'agrandissement."),
@@ -610,8 +621,8 @@ fn control_text(row: ControlRow, fr: bool) -> (String, String) {
         ControlRow::StickSensitivity => ("Sensibilité du stick", "Vitesse de la souris quand elle remplace le stick droit (roue des armes, Alt)."),
         ControlRow::InvertY => ("Inverser l'axe vertical", "Inverse la visée verticale à la souris."),
         ControlRow::SprintMode => ("Mode de sprint", "Sprint automatique : tap (appuis répétés), holda (maintenu), click ou hold (clic du stick gauche)."),
-        ControlRow::KeyboardDriving => ("Conduite au clavier", "W et S pour accélérer et freiner, Espace pour le frein à main, Q et E pour le lacet en avion. F5 bascule en jeu."),
-        ControlRow::VehicleAutoCenter => ("Recentrage de la caméra en véhicule", "Caméra de poursuite : auto (après 1,5 s sans bouger la souris), off (jamais), on (comme le jeu). F8 change en jeu."),
+        ControlRow::KeyboardDriving => ("Conduite au clavier", "W et S pour accélérer et freiner, Espace pour le frein à main, Q et E pour le lacet en avion. Ctrl+F5 bascule en jeu."),
+        ControlRow::VehicleAutoCenter => ("Recentrage de la caméra en véhicule", "Caméra de poursuite : auto (après 1,5 s sans bouger la souris), off (jamais), on (comme le jeu). Ctrl+F8 change en jeu."),
         ControlRow::NativeActions => ("Actions PC ajoutées", "Molette pour les armes, H phares, G lancer rapide, X changer d'épaule, Ctrl plonger, clic droit pour viser en voiture."),
         ControlRow::WheelWeaponSwitch => ("Molette : changer d'arme", "La molette fait défiler les armes à pied et dans la roue des armes."),
         ControlRow::AutoPadLayout => ("Disposition manette automatique", "Adapte les touches à pied à la disposition de la manette. Désactive pour envoyer exactement les boutons que tu as réglés."),

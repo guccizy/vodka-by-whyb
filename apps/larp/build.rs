@@ -39,6 +39,20 @@ fn main() {
     }
     replacements();
     build_id();
+    icon();
+}
+
+/// The program's icon in Windows.
+fn icon() {
+    println!("cargo:rerun-if-changed=icon.ico");
+    if std::env::var("CARGO_CFG_WINDOWS").is_ok() && cfg!(windows) {
+        winresource::WindowsResource::new()
+            .set_icon("icon.ico")
+            .set("ProductName", "Vodka by WhyB")
+            .set("FileDescription", "Vodka by WhyB")
+            .compile()
+            .expect("the program's icon");
+    }
 }
 
 /// Embeds `VODKA_BUILD_ID` (set by `scripts/build-release.ps1` to the commit

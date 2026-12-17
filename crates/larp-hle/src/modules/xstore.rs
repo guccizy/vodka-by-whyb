@@ -171,6 +171,8 @@ extern "system" fn license_for_durables_async(
     store_id: *const c_char,
     block: *mut AsyncBlock,
 ) -> HRESULT {
+    // Asked once Start was pressed, some ten seconds before its render phases.
+    larp_gpu::pipeline::launch::pressed();
     let id = text(store_id).unwrap_or_default();
     let owned = owned_ids().iter().any(|o| o.eq_ignore_ascii_case(&id));
     static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());

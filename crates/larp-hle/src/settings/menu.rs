@@ -50,6 +50,11 @@ pub const GLASS: u32 = 0x4_0000;
 
 mod tabs;
 
+/// The menu's language as last chosen, at the start.
+pub(super) fn load_language(settings: &std::path::Path) {
+    tabs::load_beside(settings);
+}
+
 const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
 /// A direction held repeats after this, then this often.
 const REPEAT_AFTER: Duration = Duration::from_millis(350);
@@ -886,7 +891,7 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             "Keyboard driving",
             if mnk::keyboard_driving_setting() { "on" } else { "off" }.to_owned(),
             "now",
-            "W/S gas/brake or throttle, Shift/Ctrl lean or pitch, Space handbrake/boat jump, Q/E yaw, G gear. F5 toggles.",
+            "W/S gas/brake or throttle, Shift/Ctrl lean or pitch, Space handbrake/boat jump, Q/E yaw, G gear. Ctrl+F5 toggles.",
         ),
         ControlRow::VehicleAutoCenter => (
             "Vehicle auto-center",
@@ -897,7 +902,7 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             }
             .to_owned(),
             if crate::vehicle::auto_center_hook_active() { "now" } else { "next start" },
-            "Vehicle follow camera: auto (1.5s mouse hold), off (never), or on (stock). F8 cycles live.",
+            "Vehicle follow camera: auto (1.5s mouse hold), off (never), or on (stock). Ctrl+F8 cycles live.",
         ),
         ControlRow::NativeActions => (
             "Native PC actions",
@@ -992,7 +997,7 @@ fn show_controls(s: &State) {
     } else if let Some(ControlRow::Bind(i)) = list.get(at).copied() {
         format!("Default: {}. Applies immediately and saves to bindings.ini.", mnk::CONTROLS[i].default_text)
     } else {
-        "Applies immediately and saves to bindings.ini. Hotkeys: F5 on-foot, F6 cursor, F8 auto-center, [/] sens.".to_owned()
+        "Applies immediately and saves to bindings.ini. Hotkeys: Ctrl+F5 on-foot, Ctrl+F6 cursor, Ctrl+F8 auto-center, [/] sens.".to_owned()
     };
     let mut effect = wrap(&effect_text, (COLUMNS - 2) as usize);
     effect.resize(EFFECT_ROWS, String::new());

@@ -19,6 +19,8 @@ use windows_sys::core::{PCSTR, PCWSTR, w};
 
 use crate::{HleModule, hle_export};
 
+mod dress;
+
 type Routine = extern "system" fn(quiesced: u8, context: *mut c_void);
 
 /// Registration id, routine and context of each suspend routine.
@@ -81,6 +83,9 @@ pub extern "system" fn CreateWindowExW(
         )
     };
     hook(hwnd);
+    if !hwnd.is_null() && parent.is_null() {
+        dress::dress(hwnd);
+    }
     hwnd
 }
 
@@ -107,6 +112,9 @@ pub extern "system" fn CreateWindowExA(
         )
     };
     hook(hwnd);
+    if !hwnd.is_null() && parent.is_null() {
+        dress::dress(hwnd);
+    }
     hwnd
 }
 

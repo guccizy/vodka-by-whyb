@@ -48,7 +48,7 @@ use crate::console::Console;
 /// The key that dismisses an alert, as its text says. F8 is taken by the
 /// vehicle auto-center cycle (`larp_hle` mnk) and, in diagnostics builds,
 /// by the pass recorder; F5, F6, F7, F9 and F10 are VODKA's too.
-pub const DISMISS_KEY: &str = "F11";
+pub const DISMISS_KEY: &str = "Ctrl+F11";
 
 /// How often the worker samples and decides.
 pub const TICK: Duration = Duration::from_millis(500);
@@ -812,6 +812,62 @@ pub fn alert_lines(cause: Cause) -> [String; 3] {
     [what, fix.to_owned(), format!("{DISMISS_KEY} to dismiss  |  F10 -> HDR & FX -> Perf Alerts to disable")]
 }
 
+/// The same on the card, shorter: a title, what helps, how to hide it.
+fn alert_words(cause: Cause, fr: bool) -> [String; 3] {
+    let t = |fr_text: &'static str, en: &'static str| if fr { fr_text } else { en };
+    let (title, help) = match cause {
+        Cause::Vram { usage, fix } => (
+            match usage {
+                Some(u) => format!(
+                    "{}  {:.1} / {:.1} {}",
+                    t("Mémoire graphique presque pleine", "Video memory nearly full"), gb(u.used), gb(u.budget), t("Go", "GB")
+                ),
+                None => t("Mémoire graphique presque pleine", "Video memory nearly full").to_owned(),
+            },
+            match fix {
+                VramFix::NeuralRendering => t(
+                    "Le jeu peut saccader. Touche F10 : coupe le Neural Rendering ou baisse le détail des textures.",
+                    "The game may stutter. Press F10: turn off Neural Rendering or lower Texture detail.",
+                ),
+                VramFix::RayReconstruction => t(
+                    "Le jeu peut saccader. Touche F10 : baisse le détail des textures ou coupe Ray Reconstruction.",
+                    "The game may stutter. Press F10: lower Texture detail or turn off Ray Reconstruction.",
+                ),
+                VramFix::TextureDetail => t(
+                    "Le jeu peut saccader. Touche F10 : baisse le détail des textures ou le DLSS.",
+                    "The game may stutter. Press F10: lower Texture detail or the DLSS mode.",
+                ),
+            },
+        ),
+        Cause::LowCommit { left } => (
+            format!("{}  {:.1} {}", t("Mémoire du PC presque pleine", "PC memory nearly full"), gb(left), t("Go libres", "GB left")),
+            t(
+                "Le jeu peut saccader ou planter. Ferme ton navigateur et les autres programmes.",
+                "The game may stutter or crash. Close your browser and other programs.",
+            ),
+        ),
+        Cause::SharedFull { usage } => (
+            format!(
+                "{}  {:.1} / {:.1} {}",
+                t("Mémoire partagée presque pleine", "Shared memory nearly full"), gb(usage.used), gb(usage.budget), t("Go", "GB")
+            ),
+            t(
+                "Le jeu peut saccader ou planter. Ferme ton navigateur et les autres programmes.",
+                "The game may stutter or crash. Close your browser and other programs.",
+            ),
+        ),
+        Cause::Shaders { left } => (
+            format!("{}  {left}", t("Préparation des shaders, il en reste", "Preparing shaders, left:")),
+            t(
+                "Petites saccades le temps que ça finisse. Tu n'as rien à faire.",
+                "Small stutters until it is done. Nothing to do.",
+            ),
+        ),
+    };
+    let hide = t("pour masquer", "to hide");
+    [title, help.to_owned(), format!("{DISMISS_KEY} {hide}")]
+}
+
 /// The alert's panel, for the overlay's top ([`super::show_alert`]).
 pub(super) fn alert_panel(cause: Cause) -> Panel {
     let first = match cause {
@@ -819,7 +875,7 @@ pub(super) fn alert_panel(cause: Cause) -> Panel {
         Cause::Shaders { .. } => Tone::Rgb(super::warn_rgb()),
     };
     let tones = [first, Tone::Rgb(super::ok_rgb()), Tone::Dim];
-    let rows = alert_lines(cause)
+    let rows = alert_words(cause, super::french())
         .into_iter()
         .zip(tones)
         .map(|(text, tone)| Row { band: Band::Plain, spans: vec![Span { column: 0, text, tone }] })
@@ -829,7 +885,7 @@ pub(super) fn alert_panel(cause: Cause) -> Panel {
 
 fn bar_panel(diagnosis: &Diagnosis) -> Panel {
     let spans = vec![
-        Span { column: 0, text: "Limiter:".into(), tone: Tone::Dim },
+        Span { column: 0, text: if super::french() { "Limité par" } else { "Limiter:" }.into(), tone: Tone::Dim },
         Span { column: BAR_VALUE_AT, text: diagnosis.summary(), tone: diagnosis.tone() },
     ];
     Panel { columns: BAR_COLUMNS, rows: vec![Row { band: Band::Plain, spans }] }
@@ -1384,7 +1440,7 @@ mod tests {
         }
         assert_eq!(alerts.shown, Some(AlertKind::Memory));
         let said = alerts.banner(Mode::Auto, &diagnose(&low)).unwrap().rows[0].spans[0].text.clone();
-        assert!(said.starts_with("LOW MEMORY (1.4 GB RAM + pagefile left)"), "{said}");
+        assert!(said.starts_with("PC memory nearly full  1.4 GB left"), "{said}");
         // Solved: while the alert clears it says the same, never something
         // made of the healthy sample's figures.
         let fine = healthy();
@@ -1402,7 +1458,7 @@ mod tests {
         }
         alerts.step(t0 + TICK * 11, conditions(&lower), Mode::Auto);
         let banner = alerts.banner(Mode::Auto, &diagnose(&lower)).unwrap();
-        assert!(banner.rows[0].spans[0].text.starts_with("LOW MEMORY (0.5 GB"));
+        assert!(banner.rows[0].spans[0].text.starts_with("PC memory nearly full  0.5 GB"));
     }
 
     #[test]
@@ -1563,7 +1619,7 @@ mod tests {
         assert_eq!(alerts.step(t0 + TICK * 20, conditions(&full), Mode::Always), Some(AlertKind::Vram));
         let banner = alerts.banner(Mode::Always, &diagnose(&full)).unwrap();
         assert_eq!(banner.rows.len(), 3);
-        assert!(banner.rows[0].spans[0].text.starts_with("VRAM NEARLY FULL (9.0 / 15.0 GB)"));
+        assert!(banner.rows[0].spans[0].text.starts_with("Video memory nearly full  9.0 / 15.0 GB"));
     }
 
     #[test]
@@ -1620,6 +1676,36 @@ mod tests {
                         ray_reconstruction && !neural_rendering,
                         "{text}"
                     );
+                }
+            }
+        }
+    }
+
+    /// The cards, as PPM files in `LARP_MENU_PREVIEW_DIR` (nothing without it).
+    #[test]
+    fn the_cards_fit_their_room_in_both_languages() {
+        use crate::overlay::{Look, menuview::card, size};
+        let usage = Some(Usage { used: 146 * GB / 10, budget: 148 * GB / 10 });
+        let causes = [
+            Cause::Vram { usage, fix: VramFix::NeuralRendering },
+            Cause::Vram { usage, fix: VramFix::RayReconstruction },
+            Cause::Vram { usage, fix: VramFix::TextureDetail },
+            Cause::LowCommit { left: 14 * GB / 10 },
+            Cause::SharedFull { usage: usage.unwrap() },
+            Cause::Shaders { left: 999_999 },
+        ];
+        for (n, cause) in causes.into_iter().enumerate() {
+            for fr in [false, true] {
+                let mut panel = alert_panel(cause);
+                for (row, text) in panel.rows.iter_mut().zip(alert_words(cause, fr)) {
+                    row.spans[0].text = text;
+                }
+                for u in [0.5, 0.75, 1.5] {
+                    let (p, (w, h)) = (card::notice(&panel, u), size(&panel, &Look::corner(u)));
+                    assert!(p.width as f32 <= w as f32 * u && p.height as f32 <= h as f32 * u + 1.0, "{cause:?} {fr} {u}");
+                }
+                if fr {
+                    card::keep(&format!("alert-{n}"), &card::notice(&panel, 0.75));
                 }
             }
         }

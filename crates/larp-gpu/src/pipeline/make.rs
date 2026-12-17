@@ -2113,6 +2113,7 @@ static WARMING_CACHE: AtomicBool = AtomicBool::new(false);
 /// Include both the title's creation calls and the subsequent host wait in
 /// the first cache check, even if the initial menu queue drained earlier.
 pub fn with_render_phase_preloads<R>(create_and_wait: impl FnOnce() -> R) -> R {
+    super::launch::pressed();
     PHASE_PRELOADS.during(|| {
         let result = create_and_wait();
         if drivercache::adaptive() {
@@ -2334,6 +2335,7 @@ fn progress() {
             let made = finished.saturating_sub(batch_from);
             let of = made + waiting;
             let hold = HOLD.load(Ordering::Relaxed);
+            super::launch::publish(made, of, hold);
             // Report once per stall, even with the banner hidden.
             stall.check(waiting, finished, Instant::now(), || report_stall(waiting, finished));
             if waiting == 0 {
@@ -2399,7 +2401,7 @@ fn progress_panel(made: u64, of: u64, pressure: Option<Pressure>) -> crate::over
             Row {
                 band: Band::Plain,
                 spans: vec![
-                    Span { column: 0, text: "Compiling pipelines".into(), tone: Tone::Text },
+                    Span { column: 0, text: if crate::overlay::french() { "Préparation des shaders" } else { "Preparing shaders" }.into(), tone: Tone::Text },
                     Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
                 ],
             },
@@ -2410,16 +2412,21 @@ fn progress_panel(made: u64, of: u64, pressure: Option<Pressure>) -> crate::over
         ],
     };
     if let Some(Pressure { resource, slots }) = pressure {
-        let resource = match resource {
-            super::MemoryLimit::Commit => "Windows commit",
-            super::MemoryLimit::Ram => "available RAM",
+        let text = if crate::overlay::french() {
+            "Peu de mémoire libre : plus lent que d'habitude".to_owned()
+        } else {
+            let resource = match resource {
+                super::MemoryLimit::Commit => "Windows commit",
+                super::MemoryLimit::Ram => "available RAM",
+            };
+            let workers = if slots == 1 { "worker" } else { "workers" };
+            format!("Low {resource} - up to {slots} {workers}")
         };
-        let workers = if slots == 1 { "worker" } else { "workers" };
         panel.rows.push(Row {
             band: Band::Plain,
             spans: vec![Span {
                 column: 0,
-                text: format!("Low {resource} - up to {slots} {workers}"),
+                text,
                 tone: Tone::Value,
             }],
         });

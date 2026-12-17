@@ -16245,7 +16245,13 @@ impl Meter {
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
-        let text = format!(" | larp {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
+        // A window a launcher named (`LARP_WINDOW_TITLE`) says no more than its rate.
+        static NAMED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("LARP_WINDOW_TITLE").is_some());
+        let text = if *NAMED {
+            format!(" | {fps:.0} fps")
+        } else {
+            format!(" | larp {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame")
+        };
         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
