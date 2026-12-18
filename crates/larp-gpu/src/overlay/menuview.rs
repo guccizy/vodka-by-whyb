@@ -1,4 +1,4 @@
-//! The redesigned settings menu (6City edition): drawn on the processor
+//! The redesigned settings menu (alt:6 edition): drawn on the processor
 //! into a [`Picture`] like a text panel, but laid out freely: real fonts
 //! (Barlow, SIL OFL, in `assets/`), tabs for the categories, a slider or a
 //! row of buttons for each option, and a side panel that explains the option
@@ -171,9 +171,9 @@ const BORDER_STRONG: Rgb = [75, 75, 87];
 const FG: Rgb = [244, 242, 247];
 const SOFT: Rgb = [226, 224, 232];
 const MUTED: Rgb = [174, 171, 184];
-const PINK: Rgb = [255, 79, 154];
-const ORANGE: Rgb = [255, 160, 74];
-const VIOLET: Rgb = [138, 92, 255];
+const PINK: Rgb = [255, 45, 122];
+const ORANGE: Rgb = [255, 138, 31];
+const VIOLET: Rgb = [212, 21, 92];
 const INK: Rgb = [20, 16, 22];
 const WHITE: Rgb = [255, 255, 255];
 
@@ -318,7 +318,8 @@ impl Canvas {
     fn round(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, line: f32, a: f32, colour: impl Fn(f32) -> Rgb) {
         let (hx, hy) = (w / 2.0, h / 2.0);
         let (cx, cy) = (x + hx, y + hy);
-        let r = r.min(hx).min(hy);
+        // alt:6 keeps its corners nearly square.
+        let r = r.min(4.0).min(hx).min(hy);
         for py in y.floor() as i32..(y + h).ceil() as i32 {
             for px in x.floor() as i32..(x + w).ceil() as i32 {
                 let qx = (px as f32 + 0.5 - cx).abs() - (hx - r);
@@ -626,27 +627,19 @@ pub(super) fn raster(view: &MenuView, out_w: u32, out_h: u32) -> (Picture, Optio
     x += logo_w + u(14.0);
     c.rect(x, mid - u(20.0), u(2.0).max(1.0), u(40.0), BORDER_STRONG, 1.0);
     x += u(16.0);
-    // 6City, its star over the 6 as on its logo.
-    c.text(Face::Semi, u(11.0), x, mid - u(9.0), "EDITION", [201, 198, 209], u(3.0));
+    // alt:6, "alt" in white and ":6" in the logo's pink to orange.
+    c.text(Face::Semi, u(11.0), x, mid - u(9.0), "EDITION", [220, 210, 204], u(3.0));
     let who_px = u(26.0);
-    let six_w = text_width(Face::Logo, who_px, "6", 0.0);
-    let room = u(8.0);
-    let who_w = six_w + room + text_width(Face::Logo, who_px, "CITY", 0.0);
-    let star = u(14.0);
-    glow(&mut c, x, mid - u(4.0), who_w + star / 2.0, who_px, k, |m, pad| {
-        m.text(Face::Logo, who_px, pad, pad + who_px * 0.86, "6");
-        m.text(Face::Logo, who_px, pad + six_w + room, pad + who_px * 0.86, "CITY");
-        let (cx, cy, r) = (pad + six_w + room * 0.45, pad + u(1.0), star / 2.0);
-        let point = |i: usize| {
-            let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
-            let r = if i % 2 == 0 { r } else { r * 0.42 };
-            (cx + r * a.cos(), cy + r * a.sin())
-        };
-        for i in 0..10 {
-            m.line(point(i), point((i + 1) % 10), u(2.0));
-            m.line((cx, cy), point(i), u(2.0));
-        }
+    let alt_w = text_width(Face::Logo, who_px, "alt", 0.0);
+    let colon_w = text_width(Face::Logo, who_px, ":", 0.0);
+    let who_w = text_width(Face::Logo, who_px, "alt:6", 0.0);
+    glow(&mut c, x, mid - u(4.0), alt_w, who_px, k, |m, pad| {
+        m.text(Face::Logo, who_px, pad, pad + who_px * 0.86, "alt");
     });
+    let base = mid - u(4.0) + who_px * 0.86;
+    c.text(Face::Logo, who_px, x + alt_w, base, ":", PINK, 0.0);
+    c.text(Face::Logo, who_px, x + alt_w + colon_w, base, "6", ORANGE, 0.0);
+    let star = 0.0;
     x += who_w.max(text_width(Face::Semi, u(11.0), "EDITION", u(3.0))) + star / 2.0 + u(22.0);
     if !view.compact {
         c.text(Face::Cond, u(20.0), x, mid + u(7.0), &view.subtitle.to_uppercase(), [201, 198, 209], u(3.0));
