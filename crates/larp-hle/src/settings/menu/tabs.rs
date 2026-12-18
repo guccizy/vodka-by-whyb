@@ -1,4 +1,4 @@
-//! The redesigned menu's settings pages ("Redesign by WhyB"): the options
+//! The redesigned menu's settings pages (6City edition): the options
 //! sorted into tabs, each changed in place with Left/Right or the mouse (a
 //! slider, or a button for each of up to three choices), in French or
 //! English. Drawn by `larp_gpu::overlay::menuview`. The mouse and keyboard

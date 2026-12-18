@@ -48,8 +48,8 @@ fn icon() {
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() && cfg!(windows) {
         winresource::WindowsResource::new()
             .set_icon("icon.ico")
-            .set("ProductName", "Vodka by WhyB")
-            .set("FileDescription", "Vodka by WhyB")
+            .set("ProductName", "Vodka")
+            .set("FileDescription", "Vodka")
             .compile()
             .expect("the program's icon");
     }

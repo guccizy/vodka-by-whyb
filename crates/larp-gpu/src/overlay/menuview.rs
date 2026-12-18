@@ -1,4 +1,4 @@
-//! The redesigned settings menu ("Redesign by WhyB"): drawn on the processor
+//! The redesigned settings menu (6City edition): drawn on the processor
 //! into a [`Picture`] like a text panel, but laid out freely: real fonts
 //! (Barlow, SIL OFL, in `assets/`), tabs for the categories, a slider or a
 //! row of buttons for each option, and a side panel that explains the option
@@ -626,14 +626,17 @@ pub(super) fn raster(view: &MenuView, out_w: u32, out_h: u32) -> (Picture, Optio
     x += logo_w + u(14.0);
     c.rect(x, mid - u(20.0), u(2.0).max(1.0), u(40.0), BORDER_STRONG, 1.0);
     x += u(16.0);
-    // Redesign by WhyB, with its star.
-    c.text(Face::Semi, u(11.0), x, mid - u(9.0), "REDESIGN BY", [201, 198, 209], u(3.0));
+    // 6City, its star over the 6 as on its logo.
+    c.text(Face::Semi, u(11.0), x, mid - u(9.0), "EDITION", [201, 198, 209], u(3.0));
     let who_px = u(26.0);
-    let who_w = text_width(Face::Logo, who_px, "WHYB", 0.0);
-    let star = u(22.0);
-    glow(&mut c, x, mid - u(4.0), who_w + star + u(4.0), who_px, k, |m, pad| {
-        m.text(Face::Logo, who_px, pad, pad + who_px * 0.86, "WHYB");
-        let (cx, cy, r) = (pad + who_w + u(3.0) + star / 2.0, pad + who_px * 0.62, star / 2.0);
+    let six_w = text_width(Face::Logo, who_px, "6", 0.0);
+    let room = u(8.0);
+    let who_w = six_w + room + text_width(Face::Logo, who_px, "CITY", 0.0);
+    let star = u(14.0);
+    glow(&mut c, x, mid - u(4.0), who_w + star / 2.0, who_px, k, |m, pad| {
+        m.text(Face::Logo, who_px, pad, pad + who_px * 0.86, "6");
+        m.text(Face::Logo, who_px, pad + six_w + room, pad + who_px * 0.86, "CITY");
+        let (cx, cy, r) = (pad + six_w + room * 0.45, pad + u(1.0), star / 2.0);
         let point = |i: usize| {
             let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
             let r = if i % 2 == 0 { r } else { r * 0.42 };
@@ -641,9 +644,10 @@ pub(super) fn raster(view: &MenuView, out_w: u32, out_h: u32) -> (Picture, Optio
         };
         for i in 0..10 {
             m.line(point(i), point((i + 1) % 10), u(2.0));
+            m.line((cx, cy), point(i), u(2.0));
         }
     });
-    x += who_w.max(text_width(Face::Semi, u(11.0), "REDESIGN BY", u(3.0))) + star + u(22.0);
+    x += who_w.max(text_width(Face::Semi, u(11.0), "EDITION", u(3.0))) + star / 2.0 + u(22.0);
     if !view.compact {
         c.text(Face::Cond, u(20.0), x, mid + u(7.0), &view.subtitle.to_uppercase(), [201, 198, 209], u(3.0));
     }
