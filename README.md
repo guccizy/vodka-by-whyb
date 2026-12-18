@@ -1,4 +1,6 @@
-> **Version modifiée par WhyB** (17 décembre 2026), basée sur [VODKA](https://github.com/skuza-oss/vodka) 0.7.6 : menu F10 refait, moins de flashs noirs avec les images générées, films d'intro sautés, messages lisibles en français, compteur FPS sur F7. Sans lien avec l'équipe d'origine.
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/alt6.png"><img src=".github/alt6-clair.png" alt="alt:6" height="90"></picture></p>
+
+> **Version modifiée pour [alt:6](https://github.com/guccizy/vodka-6city)** (décembre 2026), basée sur [VODKA](https://github.com/skuza-oss/vodka) 0.7.6 : menu F10 refait, moins de flashs noirs avec les images générées, films d'intro sautés, messages lisibles en français, compteur FPS sur F7. Sans lien avec l'équipe d'origine.
 
 # VODKA
 
